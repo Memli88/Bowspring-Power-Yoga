@@ -3,7 +3,7 @@ import { Renderer } from './gl.js';
 import { Figure } from './body.js';
 import { buildAll, MUSCLE_IDS } from './poses.js';
 import { solve, blend, boundsOf } from './skeleton.js';
-import { POSES, SEQ, BACK, MUSCLE_FA, BAND_FA, SECTIONS, TERMS, DIGDRAG } from './content.js';
+import { POSES, SEQ, BACK, MUSCLE_FA, BAND_FA, SECTIONS } from './content.js';
 
 const $ = (s) => document.querySelector(s), fa = (n) => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const ease = (t) => t * t * (3 - 2 * t);
@@ -21,11 +21,9 @@ function stepData(i) {
 }
 const STEPS = SEQ.map((_, i) => stepData(i));
 const TRANS = 4;
-const HOLD = STEPS.reduce((a, d) => a + d.c.hold, 0);
-let K = (900 - TRANS * STEPS.length) / HOLD; // پیش‌فرض: دقیقاً ۱۵ دقیقه
-const stepDur = (i) => TRANS + STEPS[i].c.hold * K;
+const stepDur = (i) => TRANS + STEPS[i].c.hold;
 // ---------------- state ----------------
-const S0 = { idx: 0, t: 0, playing: false, layers: { skin: true, muscle: true, bone: false, bandha: true, skinAlpha: .5 }, tab: 'limbs', sound: true, auto: true, sheetOpen: false };
+const S0 = { idx: 0, t: 0, playing: false, layers: { skin: true, muscle: true, bone: false, bandha: true, skinAlpha: .26 }, tab: 'limbs', sound: true, auto: true, sheetOpen: false };
 const A = S0;
 let renderer, fig;
 try { renderer = new Renderer($('#gl')); fig = new Figure(renderer); } catch (e) { $('#noGL').hidden = false; throw e; }
@@ -102,12 +100,10 @@ function panel(force) {
     const m = d.pose.mus, rows = MUSCLE_IDS.map((id) => [id, Math.max(m[id][0], m[id][1]), m[id]]).sort((a, b) => b[1] - a[1]).slice(0, 9);
     h = '<div class="card">' + rows.map(([id, v, rl]) => `<div class="mrow"><span>${MUSCLE_FA[id]}</span><span class="kv">${rl[0] === rl[1] ? fa(Math.round(v * 100)) + '٪' : 'ر ' + fa(Math.round(rl[0] * 100)) + ' · چ ' + fa(Math.round(rl[1] * 100)) + '٪'}</span></div><div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div>`).join('') + '</div>' +
       `<div class="card" style="margin-top:8px"><b>باندا‌ها</b>` + d.pose.band.map((v, i) => `<div class="mrow"><span>${BAND_FA[i]}</span><span class="kv">${fa(Math.round(v * 100))}٪</span></div><div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div>`).join('') + '</div>';
-  } else h = '<div class="card"><ul class="cues">' + (DIGDRAG.includes(d.st.id) ? [...c.cues, 'دیگ–درگ: پنجه را پایین و جلو فشار دهید و هم‌زمان، بدون سُر خوردن، به عقب بکشید.'] : c.cues).map((x) => `<li>${x}</li>`).join('') + `</ul><div class="kv" style="margin-top:6px">ریتم تنفس: <b>${(c.breath || [4, 2, 4]).map(fa).join(' - ')}</b></div></div><div class="card" style="margin-top:8px"><b>اصطلاحات</b>${TERMS.map(([n, t]) => `<p><b>${n}:</b> ${t}</p>`).join('')}</div>`;
+  } else h = '<div class="card"><ul class="cues">' + c.cues.map((x) => `<li>${x}</li>`).join('') + `</ul><div class="kv" style="margin-top:6px">ریتم تنفس: <b>${(c.breath || [4, 2, 4]).map(fa).join(' - ')}</b></div></div>`;
   if (force || el.dataset.k !== A.tab + A.idx) { el.innerHTML = h; el.dataset.k = A.tab + A.idx; } else el.innerHTML = h;
 }
 // drawer
-$('#dset').insertAdjacentHTML('beforeend', '<label>مدت <select id="optLen"><option value="15">۱۵ دقیقه</option><option value="full">کامل (حدود ۱۷ دقیقه)</option></select></label>');
-$('#optLen').onchange = (e) => { K = e.target.value === '15' ? (900 - TRANS * STEPS.length) / HOLD : 1; go(0, true); };
 {
   const ol = $('#dlist'); let sec = '';
   STEPS.forEach((d, i) => {

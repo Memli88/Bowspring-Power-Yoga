@@ -22,11 +22,11 @@ export class Figure {
     const mk = (g, dyn) => R.mesh(g, dyn);
     this.mSphere = mk(sphere(14, 22)); this.mTorus = mk(torus(1, .09, 48, 10)); this.mTorusThin = mk(torus(1, .035, 56, 8));
     const wearC = WEAR, skinC = SKIN;
-    this.mThigh = mk(loft(prof(DIM.thigh, [[-.02, 0.0801, 0.0837, -.004, wearC], [.12, 0.0837, 0.0855, 0, wearC], [.45, 0.0746, 0.0783, .004, wearC], [.8, 0.0564, 0.0601, 0, wearC], [1.02, 0.0482, 0.0519, 0, wearC]], wearC), 20));
-    this.mShin = mk(loft(prof(DIM.shin, [[-.02, 0.0482, 0.0519, 0, wearC], [.2, 0.0491, 0.0564, -.01, wearC], [.3, 0.0510, 0.0601, -.016, wearC], [.55, 0.0410, 0.0455, -.008, wearC], [.82, 0.0309, 0.0328, -.002, wearC], [.9, 0.0282, 0.0300, 0, wearC], [.905, 0.0282, 0.0300, 0, skinC], [1.0, 0.0273, 0.0291, 0, skinC]], skinC), 20));
-    this.mUA = mk(loft(prof(DIM.ua, [[-.03, 0.0419, 0.0446, 0], [.3, 0.0400, 0.0437, .003], [.7, 0.0337, 0.0364, 0], [1.02, 0.0300, 0.0328, 0]], skinC), 18));
-    this.mFA = mk(loft(prof(DIM.fa, [[-.02, 0.0300, 0.0328, 0], [.25, 0.0328, 0.0364, 0], [.7, 0.0246, 0.0246, 0], [1.02, 0.0218, 0.0191, 0]], skinC), 16));
-    this.mNeck = mk(loft(prof(DIM.seg[4], [[-.1, 0.0455, 0.0473, 0], [.5, 0.0391, 0.0410, .0], [1.1, 0.0364, 0.0382, .004]], skinC), 16));
+    this.mThigh = mk(loft(prof(DIM.thigh, [[-.02, .088, .092, -.004, wearC], [.12, .092, .094, 0, wearC], [.45, .082, .086, .004, wearC], [.8, .062, .066, 0, wearC], [1.02, .053, .057, 0, wearC]], wearC), 20));
+    this.mShin = mk(loft(prof(DIM.shin, [[-.02, .053, .057, 0, wearC], [.2, .054, .062, -.01, wearC], [.3, .056, .066, -.016, wearC], [.55, .045, .050, -.008, wearC], [.82, .034, .036, -.002, wearC], [.9, .031, .033, 0, wearC], [.905, .031, .033, 0, skinC], [1.0, .030, .032, 0, skinC]], skinC), 20));
+    this.mUA = mk(loft(prof(DIM.ua, [[-.03, .046, .049, 0], [.3, .044, .048, .003], [.7, .037, .040, 0], [1.02, .033, .036, 0]], skinC), 18));
+    this.mFA = mk(loft(prof(DIM.fa, [[-.02, .033, .036, 0], [.25, .036, .040, 0], [.7, .027, .027, 0], [1.02, .024, .021, 0]], skinC), 16));
+    this.mNeck = mk(loft(prof(DIM.seg[4], [[-.1, .050, .052, 0], [.5, .043, .045, .0], [1.1, .040, .042, .004]], skinC), 16));
     // dynamic torso
     this.torsoSeg = 22;
     this.TS = [
@@ -40,7 +40,7 @@ export class Figure {
     this.items = [];
     const mi = (mesh, o) => ({ mesh, model: new Float32Array(16), nm: new Float32Array(9), ...o });
     this._mi = mi;
-    const skinProps = (extra) => ({ color: [1, 1, 1], vcol: true, spec: .07, shin: 20, rim: .22, rimCol: [1, .72, .58], wrap: .55, fres: .5, sss: .6, shadow: true, layer: 'skin', ...extra });
+    const skinProps = (extra) => ({ color: [1, 1, 1], vcol: true, spec: .16, shin: 28, rim: .9, wrap: .5, fres: 1, sss: .6, shadow: true, layer: 'skin', ...extra });
     this._skinProps = skinProps;
     const S = {};
     S.torso = mi(this.mTorso, skinProps());
@@ -53,7 +53,7 @@ export class Figure {
       S['palm' + k] = mi(this.mSphere, skinProps());
       S['thumb' + k] = [0, 1].map(() => mi(this.mSphere, skinProps()));
       S['heel' + k] = mi(this.mSphere, skinProps()); S['rear' + k] = mi(this.mSphere, skinProps()); S['fore' + k] = mi(this.mSphere, skinProps());
-      S['toes' + k] = mi(this.mSphere, skinProps()); S['big' + k] = mi(this.mSphere, skinProps()); for (let n = 2; n <= 5; n++) S['t' + n + k] = mi(this.mSphere, skinProps());
+      S['toes' + k] = mi(this.mSphere, skinProps()); S['big' + k] = mi(this.mSphere, skinProps());
     }
     S.neck = mi(this.mNeck, skinProps()); S.head = mi(this.mSphere, skinProps()); S.nose = mi(this.mSphere, skinProps());
     S.hair = mi(this.mSphere, skinProps({ color: HAIR, vcol: false, spec: .35, shin: 18, sss: 0 }));
@@ -212,12 +212,12 @@ export class Figure {
       }
       // foot
       const qf = Ff.qFoot, an = Ff.ankle, fl = (v) => V.add(an, Q.rot(qf, v)), fts = k === 'R' ? 1 : -1;
-      place(sk['rear' + k], fl([0, -.040, .030]), qf, [.035, .031, .090]); place(sk['heel' + k], fl([0, -.045, -.034]), qf, [.036, .034, .036]);
-      place(sk['fore' + k], fl([0, -.050, .108]), qf, [.041, .020, .044]);
+      place(sk['rear' + k], fl([0, -.040, .030]), qf, [.040, .034, .090]); place(sk['heel' + k], fl([0, -.045, -.034]), qf, [.036, .034, .036]);
+      place(sk['fore' + k], fl([0, -.050, .108]), qf, [.046, .023, .044]);
       const te = Ff.te * Math.PI / 180, hq = Q.mul(qf, Q.axis([1, 0, 0], -te)), hinge = fl([0, -.056, .135]);
-      for (let n = 2; n <= 5; n++) place(sk['t' + n + k], V.add(hinge, Q.rot(hq, [(.020 - .0135 * (n - 1)) * fts, -.004, .034 - .0055 * (n - 2)])), hq, [.0078 - .0005 * (n - 2), .0095, .023 - .0025 * (n - 2)]);
-      place(sk['big' + k], V.add(hinge, Q.rot(hq, [.022 * fts, -.002, .033])), hq, [.0125, .0125, .032]);
-      for (const n of ['rear', 'heel', 'fore', 't2', 't3', 't4', 't5', 'big']) skinItems.push(sk[n + k]);
+      place(sk['toes' + k], V.add(hinge, Q.rot(hq, [0, -.004, .030])), hq, [.043, .014, .032]);
+      place(sk['big' + k], V.add(hinge, Q.rot(hq, [.014 * fts, -.002, .034])), hq, [.016, .016, .036]);
+      for (const n of ['rear', 'heel', 'fore', 'toes', 'big']) skinItems.push(sk[n + k]);
     }
     // neck, head
     place(sk.neck, sj[4], sq[4], [1, 1, 1]); skinItems.push(sk.neck);
@@ -252,15 +252,15 @@ export class Figure {
         else if (m.fr === 'ft') local = [(k === 'R' ? 1 : -1) * 0, m.al, m.ant];
         else local = [xl, m.al * len, m.ant];
         const pos = V.add(fp, Q.rot(fq, local));
-        let sc = m.r.slice(); if (!m.torus) { sc[0] *= .76; sc[2] *= .74; } if (!(m.fr === 'pel' || m.fr === 'ft')) sc[1] = m.r[1] * (limb ? len : len) * (limb ? 1 : 1);
+        let sc = m.r.slice(); if (!(m.fr === 'pel' || m.fr === 'ft')) sc[1] = m.r[1] * (limb ? len : len) * (limb ? 1 : 1);
         if (m.fr === 'pel') { } 
         const idx = ['gmax', 'gmed', 'quad', 'ham', 'add', 'calf', 'tib', 'foot', 'erec', 'mult', 'obl', 'serr', 'lat', 'trap', 'pec', 'delt', 'tri', 'bic', 'fore', 'cuff', 'rect', 'tva', 'pelv', 'diaph'].indexOf(m.id);
         const arr = mus[m.id]; const a = arr ? (k === 'R' ? arr[0] : k === 'L' ? arr[1] : arr[0]) : .1;
-        const raw = actColor(a), c = raw.map((v, i) => v * .8 + [.62, .34, .30][i] * .2), pulse = a > .45 ? .12 * Math.sin(t * 3.2 + idx) * (a - .4) : 0;
+        const c = actColor(a), pulse = a > .45 ? .12 * Math.sin(t * 3.2 + idx) * (a - .4) : 0;
         const it = m.it;
         if (m.torus) { place(it, pos, fq, [m.r[0], 1, m.r[2] / m.r[0] * 1.0 * 1]); it.model; M.fromQTS(fq, pos, [m.r[0], m.r[0] * 1.0, m.r[2]], it.model); M.normalMat(fq, [m.r[0], m.r[0], m.r[2]], it.nm); }
         else place(it, pos, fq, sc);
-        it.color = c; it.emis = [c[0] * (a * .2 + pulse), c[1] * (a * .2 + pulse), c[2] * (a * .2 + pulse)]; it.alpha = 1; items.push(it);
+        it.color = c; it.emis = [c[0] * (a * .35 + pulse), c[1] * (a * .35 + pulse), c[2] * (a * .35 + pulse)]; it.alpha = 1; items.push(it);
       }
     }
     // ---------------- bones ----------------
