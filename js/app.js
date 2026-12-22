@@ -1,9 +1,9 @@
 import { V, Q, clamp } from './math.js';
 import { Renderer } from './gl.js';
-import { Figure } from './body.js';
+import { Figure , actColor } from './body.js';
 import { buildAll, MUSCLE_IDS } from './poses.js';
 import { solve, blend, boundsOf } from './skeleton.js';
-import { POSES, SEQ, BACK, MUSCLE_FA, BAND_FA, SECTIONS } from './content.js';
+import { POSES, SEQ, BACK, MUSCLE_FA, BAND_FA, SECTIONS, TERMS, DIGDRAG } from './content.js';
 
 const $ = (s) => document.querySelector(s), fa = (n) => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const ease = (t) => t * t * (3 - 2 * t);
@@ -21,9 +21,11 @@ function stepData(i) {
 }
 const STEPS = SEQ.map((_, i) => stepData(i));
 const TRANS = 4;
-const stepDur = (i) => TRANS + STEPS[i].c.hold;
+const HOLD = STEPS.reduce((a, d) => a + d.c.hold, 0);
+let K = (900 - TRANS * STEPS.length) / HOLD; // پیش‌فرض: دقیقاً ۱۵ دقیقه
+const stepDur = (i) => TRANS + STEPS[i].c.hold * K;
 // ---------------- state ----------------
-const S0 = { idx: 0, t: 0, playing: false, layers: { skin: true, muscle: true, bone: false, bandha: true, skinAlpha: .26 }, tab: 'limbs', sound: true, auto: true, sheetOpen: false };
+const S0 = { idx: 0, t: 0, playing: false, layers: { skin: true, muscle: true, bone: false, bandha: true, skinAlpha: .5 }, tab: 'limbs', sound: true, auto: true, sheetOpen: false };
 const A = S0;
 let renderer, fig;
 try { renderer = new Renderer($('#gl')); fig = new Figure(renderer); } catch (e) { $('#noGL').hidden = false; throw e; }
@@ -100,10 +102,16 @@ function panel(force) {
     const m = d.pose.mus, rows = MUSCLE_IDS.map((id) => [id, Math.max(m[id][0], m[id][1]), m[id]]).sort((a, b) => b[1] - a[1]).slice(0, 9);
     h = '<div class="card">' + rows.map(([id, v, rl]) => `<div class="mrow"><span>${MUSCLE_FA[id]}</span><span class="kv">${rl[0] === rl[1] ? fa(Math.round(v * 100)) + '٪' : 'ر ' + fa(Math.round(rl[0] * 100)) + ' · چ ' + fa(Math.round(rl[1] * 100)) + '٪'}</span></div><div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div>`).join('') + '</div>' +
       `<div class="card" style="margin-top:8px"><b>باندا‌ها</b>` + d.pose.band.map((v, i) => `<div class="mrow"><span>${BAND_FA[i]}</span><span class="kv">${fa(Math.round(v * 100))}٪</span></div><div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div>`).join('') + '</div>';
-  } else h = '<div class="card"><ul class="cues">' + c.cues.map((x) => `<li>${x}</li>`).join('') + `</ul><div class="kv" style="margin-top:6px">ریتم تنفس: <b>${(c.breath || [4, 2, 4]).map(fa).join(' - ')}</b></div></div>`;
+  } else h = '<div class="card"><ul class="cues">' + (DIGDRAG.includes(d.st.id) ? [...c.cues, 'دیگ–درگ: پنجه را پایین و جلو فشار دهید و هم‌زمان، بدون سُر خوردن، به عقب بکشید.'] : c.cues).map((x) => `<li>${x}</li>`).join('') + `</ul><div class="kv" style="margin-top:6px">ریتم تنفس: <b>${(c.breath || [4, 2, 4]).map(fa).join(' - ')}</b></div></div><div class="card" style="margin-top:8px"><b>اصطلاحات</b>${TERMS.map(([n, t]) => `<p><b>${n}:</b> ${t}</p>`).join('')}</div>`;
   if (force || el.dataset.k !== A.tab + A.idx) { el.innerHTML = h; el.dataset.k = A.tab + A.idx; } else el.innerHTML = h;
 }
+const hud = document.createElement('div'); hud.id = 'hud'; document.body.appendChild(hud);
+$('#layers').insertAdjacentHTML('beforeend', '<button class="chip" id="bFocus">زوم دست</button>');
+$('#bFocus').onclick = (e) => { A.focus = ((A.focus || 0) + 1) % 4; e.currentTarget.textContent = ['زوم دست', 'زوم پا', 'زوم باندا', 'کل بدن'][A.focus]; };
+const tags = [['مولا', '#59ff8c'], ['اودیانا', '#33f2ff'], ['جالاندهارا', '#a894ff']].map(([n, c]) => { const e = document.createElement('div'); e.className = 'btag'; e.textContent = n; e.style.color = c; e.hidden = true; document.body.appendChild(e); return e; });
 // drawer
+$('#dset').insertAdjacentHTML('beforeend', '<label>مدت <select id="optLen"><option value="15">۱۵ دقیقه</option><option value="full">کامل (حدود ۱۷ دقیقه)</option></select></label>');
+$('#optLen').onchange = (e) => { K = e.target.value === '15' ? (900 - TRANS * STEPS.length) / HOLD : 1; go(0, true); };
 {
   const ol = $('#dlist'); let sec = '';
   STEPS.forEach((d, i) => {
@@ -138,10 +146,20 @@ function frame(now) {
     A.t += dt; clock += dt;
     if (A.t >= stepDur(A.idx)) { if (A.idx < STEPS.length - 1 && A.auto) go(A.idx + 1); else if (A.idx >= STEPS.length - 1) { setPlay(false); $('#isTxt').textContent = 'پایان'; } else A.t = stepDur(A.idx) - .01; }
   }
-  const d = STEPS[A.idx], P = currentPose(now), S = solve(P); lastSolve = S;
+  const d = STEPS[A.idx], P = { ...currentPose(now) }; let S = solve(P); lastSolve = S;
   const br = breathAt(d, A.playing ? Math.max(0, A.t - TRANS) : now / 1000);
   // mus/band interpolate through P already (blend handles mus + band); during hold use step data
   const mus = P.mus, band = P.band.slice();
+  const cyc = (now / 1000) % 4, env = (x) => x > 0 && x < 1.7 ? Math.sin(Math.PI * x / 1.7) : 0;
+  const CH = { foot: 0, calf: 1, tib: 1, ham: 2, gmax: 3, gmed: 3, erector: 4, es: 4 };
+  fig.dd = DIGDRAG.includes(d.st.id) ? { dig: env(cyc), drag: env(cyc - 2), w(id) { const i = CH[id]; return i === undefined ? 0 : i < 2 ? env(cyc - (1 - i) * .15) : env(cyc - 2 - (i - 2) * .16); } } : null;
+  fig.focus = A.focus;
+  if (fig.dd) { const f = Q.rot(P.pq, [0, 0, 1]), z = fig.dd.dig - fig.dd.drag; P.pel = [P.pel[0] + f[0] * z * .022, P.pel[1] - z * .016, P.pel[2] + f[2] * z * .022, ...P.pel.slice(3)]; S = solve(P); lastSolve = S; }
+  const ex = br.ph === 'بازدم', str = (i) => .55 + .45 * Math.min(1, band[i]);
+  fig.bandNow = [(ex || br.hold ? 1 : .4) * str(0), (ex ? 1 : .12) * str(1), (br.hold && !ex ? 1 : .12) * str(2)];
+  if (Math.floor(now / 200) !== frame.h) { frame.h = Math.floor(now / 200);
+    const top = MUSCLE_IDS.map((id) => { let v = Math.max(...mus[id]); if (fig.dd) v = Math.min(1, v * .7 + .55 * fig.dd.w(id)); return [id, v]; }).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    hud.innerHTML = (fig.dd ? `<b>${cyc < 2 ? 'دیگ: پنجه پایین و جلو' : 'درگ: کشش به عقب و بالا'}</b>` : '') + top.map(([id, v]) => `<div>${MUSCLE_FA[id]} ${fa(Math.round(v * 100))}٪<i style="width:${v * 90}px;background:rgb(${actColor(v).map((x) => Math.round(x * 255))})"></i></div>`).join('') + ['جالاندهارا (گلو)', 'اودیانا (زیر دنده)', 'مولا (کف لگن)'].map((n, i) => `<div style="opacity:${fig.bandNow[2 - i] > .5 ? 1 : .35}">${fig.bandNow[2 - i] > .5 ? '●' : '○'} ${n}</div>`).join(''); }
   const o = fig.update(S, { layers: A.layers, breath: br.b, t: now / 1000, mus, band, P, props: d.props, hold: br.hold });
   // camera framing
   const b = boundsOf(S), ctr = V.scale(V.add(b.lo, b.hi), .5), ext = V.sub(b.hi, b.lo);
@@ -149,8 +167,12 @@ function frame(now) {
   const need = Math.max(ext[1] + .5, (Math.max(ext[0], ext[2]) + .5) / asp) * .5 / Math.tan(cam.fov / 2) * 1.15 + .2;
   cam.tdist = need * cam.zoom; cam.dist += (cam.tdist - cam.dist) * Math.min(1, dt * 3);
   const tg = [ctr[0], Math.max(.1, ctr[1]) - cam.dist * (A.sheetOpen ? .15 : .07), ctr[2]]; cam.target = V.lerp(cam.target, tg, Math.min(1, dt * 4));
+  if (A.focus === 3) { cam.target = S.sj[2]; cam.dist = 1.35 * cam.zoom; } else if (A.focus) { const q = A.focus === 1 ? S.H.R : S.F.R; cam.target = V.add(A.focus === 1 ? q.wrist : q.ankle, Q.rot(A.focus === 1 ? q.qHand : q.qFoot, [0, 0, .06])); cam.dist = .62 * cam.zoom; }
   const ya = cam.yaw * Math.PI / 180, pa = cam.pit * Math.PI / 180;
   const eye = [cam.target[0] + cam.dist * Math.sin(ya) * Math.cos(pa), cam.target[1] + cam.dist * Math.sin(pa), cam.target[2] + cam.dist * Math.cos(ya) * Math.cos(pa)];
+  { const nm = V.norm, fw = nm(V.sub(cam.target, eye)), rt = nm(V.cross(fw, [0, 1, 0])), up = V.cross(rt, fw), dt3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], th = Math.tan(cam.fov / 2), cv = renderer.canvas;
+    tags.forEach((el, i) => { const p = fig.bandPos && fig.bandNow[i] > .5 ? V.sub(fig.bandPos[i], eye) : null, z = p ? dt3(p, fw) : 0; el.hidden = !(z > .1); if (el.hidden) return;
+      el.style.left = ((dt3(p, rt) / (z * th * cv.clientWidth / cv.clientHeight) + 1) / 2 * cv.clientWidth + 34) + 'px'; el.style.top = ((1 - dt3(p, up) / (z * th)) / 2 * cv.clientHeight - 8) + 'px'; }); }
   renderer.render({ eye, target: cam.target, fov: cam.fov }, o.items, o.sprites, { shadows: true, lightDir: [-.45, -.85, -.55], shadowAlpha: .3 });
   // breath ring
   const rp = $('#rp'); rp.style.strokeDashoffset = 276.46 * (1 - br.b); $('#rPhase').textContent = br.ph; $('#rCount').textContent = fa(Math.ceil(br.left));
