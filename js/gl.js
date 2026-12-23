@@ -132,6 +132,48 @@ void main(){float r=length(vC);if(r>1.)discard;float a;
  if(vT<.5){a=pow(1.-r,2.2);}else if(vT<1.5){a=smoothstep(.55,.75,r)*smoothstep(1.,.85,r);}else{a=pow(1.-r,3.5);}
  gl_FragColor=vec4(vCol.rgb*a*vCol.a,a*vCol.a);}`;
 
+// skinned figure: skin + clothing, with the muscle map painted on the same surface
+const FG_VS = `attribute vec3 aPos,aNor,aCol;attribute vec4 aMus,aExt;uniform mat4 uVP,uModel;uniform mat3 uNM;uniform vec4 uMus[48];
+varying vec3 vN,vW,vC,vM;varying vec3 vK;varying vec4 vE;
+void main(){vec4 w=uModel*vec4(aPos,1.);vW=w.xyz;vN=uNM*aNor;vC=aCol;vE=aExt;
+ vec4 a=uMus[int(aMus.x+.5)],b=uMus[int(aMus.z+.5)];float s=aMus.y+aMus.w;
+ vM=s>.001?(a.rgb*aMus.y+b.rgb*aMus.w)/s:a.rgb;
+ vK=vec3(max(aMus.y,aMus.w),s>.001?(a.a*aMus.y+b.a*aMus.w)/s:0.,aMus.y);
+ gl_Position=uVP*w;}`;
+const FG_FS = `precision mediump float;varying vec3 vN,vW,vC,vM;varying vec3 vK;varying vec4 vE;uniform vec3 uCam;uniform float uSkin,uMusOn;
+void main(){
+ vec3 N=normalize(vN);if(!gl_FrontFacing)N=-N;vec3 V=normalize(uCam-vW);float nv=clamp(dot(N,V),0.,1.);
+ float hair=step(1.5,vE.z)*step(0.,vE.y);
+ float cloth=(1.-step(1.5,vE.z))*smoothstep(-.0022,.0022,vE.y);
+ float bra=step(.5,vE.z);
+ vec3 wear=mix(vec3(.105,.135,.205),vec3(.085,.36,.37),bra);
+ wear=mix(wear,vec3(.16,.52,.52),(1.-bra)*smoothstep(-.0015,.0015,vE.w));
+ wear=mix(wear,vec3(.11,.20,.26),bra*smoothstep(-.0015,.0015,vE.w));
+ float open=1.-step(.01,uSkin);
+ vec3 flesh=mix(vC,vec3(.74,.56,.52),open*uMusOn*(1.-hair)*step(vE.z,1.5));
+ vec3 base=mix(flesh,wear,cloth);
+ float act=smoothstep(.1,.8,vK.y);
+ float cov=uMusOn*smoothstep(.10,.72,vK.x);
+ float fib=smoothstep(-.55,.75,sin(vE.x*760.));
+ vec3 mc=vM*mix(1.,.76+.30*fib,smoothstep(.45,.9,vK.z));
+ float k=cov*mix(mix(.26,.93,act),.96,open)*(1.-cloth*mix(.34,.45,open));
+ base=mix(base,mc,k);
+ float aSkin=mix(uSkin,min(1.,uSkin*1.3+.08),cloth);
+ aSkin=max(aSkin,hair*min(1.,uSkin*2.));
+ float alpha=max(aSkin,k*(.55+.45*act));
+ if(open>.5)alpha=mix(mix(.93,1.,cov),.9,cloth);
+ vec3 L1=normalize(vec3(.45,.85,.55)),L2=normalize(vec3(-.75,.35,-.45)),L3=normalize(vec3(.1,.4,-.9));
+ float hemi=.5+.5*N.y;vec3 amb=mix(vec3(.31,.27,.28),vec3(.66,.68,.74),hemi);
+ float ndl=dot(N,L1);float wr=mix(.5,.3,cloth);float d=clamp((ndl+wr)/(1.+wr),0.,1.);
+ vec3 col=base*(amb*.62+vec3(1.,.95,.89)*d*.80+vec3(.55,.62,.8)*clamp(dot(N,L2)*.5+.5,0.,1.)*.20);
+ col+=base*vec3(1.,.36,.26)*pow(clamp(1.-abs(ndl),0.,1.),2.)*.20*(1.-cloth)*(1.-hair);
+ vec3 H=normalize(L1+V);float spec=mix(mix(.07,.12,cloth),.28,hair);
+ col+=vec3(pow(max(dot(N,H),0.),mix(22.,16.,hair))*spec);
+ col+=mix(vec3(1.,.74,.6),vec3(.5,.75,1.),cloth)*(pow(1.-nv,3.)*.16+pow(clamp(dot(N,L3),0.,1.),2.)*.10*(1.-nv));
+ col+=mc*k*act*act*.22;
+ if(alpha<.999)alpha*=mix(1.,.5+.5*pow(1.-nv,1.3),.45*(1.-hair));
+ gl_FragColor=vec4(col,alpha);}`;
+
 function prog(gl, vs, fs) {
   const mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
   const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
@@ -146,6 +188,9 @@ export class Renderer {
     const gl = this.gl = canvas.getContext('webgl', { antialias: true, alpha: false, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
     if (!gl) throw new Error('WebGL unavailable');
     this.canvas = canvas;
+    this.fg = prog(gl, FG_VS, FG_FS);
+    this.fgAttr = ['aPos', 'aNor', 'aCol', 'aMus', 'aExt'].map((n) => gl.getAttribLocation(this.fg.p, n));
+    this.fgMus = gl.getUniformLocation(this.fg.p, 'uMus[0]');
     this.lit = prog(gl, LIT_VS, LIT_FS); this.bg = prog(gl, BG_VS, BG_FS); this.sh = prog(gl, SH_VS, SH_FS); this.sp = prog(gl, SP_VS, SP_FS);
     this.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     this.spBuf = gl.createBuffer();
@@ -155,6 +200,25 @@ export class Renderer {
   mesh(g, dynamic) {
     const gl = this.gl, mk = (arr, type) => { const b = gl.createBuffer(); gl.bindBuffer(type, b); gl.bufferData(type, arr, dynamic && type === gl.ARRAY_BUFFER ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b; };
     return { vp: mk(g.pos, gl.ARRAY_BUFFER), vn: mk(g.nor, gl.ARRAY_BUFFER), vc: mk(g.col, gl.ARRAY_BUFFER), ib: mk(g.idx, gl.ELEMENT_ARRAY_BUFFER), n: g.idx.length };
+  }
+  // skinned figure mesh (dynamic positions / normals; optional muscle map and clothing attributes)
+  figMesh(g) {
+    const gl = this.gl, mk = (arr, type, use) => { const b = gl.createBuffer(); gl.bindBuffer(type, b); gl.bufferData(type, arr, use || gl.STATIC_DRAW); return b; };
+    return { vp: mk(g.pos, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW), vn: mk(g.nor, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW), vc: mk(g.col, gl.ARRAY_BUFFER),
+      vm: g.mus ? mk(g.mus, gl.ARRAY_BUFFER) : null, ve: g.ext ? mk(g.ext, gl.ARRAY_BUFFER) : null, ib: mk(g.idx, gl.ELEMENT_ARRAY_BUFFER), n: g.idx.length };
+  }
+  _drawFig(it, vp, cam) {
+    const gl = this.gl, u = this.fg.u, m = it.mesh, L = this.fgAttr;
+    const at = (loc, buf, n, dflt) => {
+      if (loc < 0) return;
+      if (buf) { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); }
+      else { gl.disableVertexAttribArray(loc); gl.vertexAttrib4fv(loc, dflt); }
+    };
+    at(L[0], m.vp, 3); at(L[1], m.vn, 3); at(L[2], m.vc, 3); at(L[3], m.vm, 4, [0, 0, 0, 0]); at(L[4], m.ve, 4, [0, -.05, 0, -.05]);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ib);
+    gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniformMatrix4fv(u.uModel, false, it.model); gl.uniformMatrix3fv(u.uNM, false, it.nm);
+    gl.uniform3fv(u.uCam, cam); gl.uniform1f(u.uSkin, it.skin); gl.uniform1f(u.uMusOn, it.musOn ? 1 : 0);
+    gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
   }
   update(m, pos, nor) {
     const gl = this.gl;
@@ -203,7 +267,7 @@ export class Renderer {
     if (opts.shadows) {
       const L = V.norm(opts.lightDir), sh = new Float32Array(16);
       // project onto y=0.004 along light direction L (pointing from light to scene, L[1]<0): x' = x - y*Lx/Ly
-      sh[0] = 1; sh[5] = 0; sh[10] = 1; sh[15] = 1; sh[4] = -L[0] / L[1]; sh[6] = -L[2] / L[1]; sh[13] = .004;
+      sh[0] = 1; sh[5] = 0; sh[10] = 1; sh[15] = 1; sh[4] = -L[0] / L[1]; sh[6] = -L[2] / L[1]; sh[13] = .0016;
       const S = this.sh; gl.useProgram(S.p); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR); gl.depthMask(false);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -2);
       gl.uniformMatrix4fv(S.u.uVP, false, vp); gl.uniformMatrix4fv(S.u.uSh, false, sh); gl.uniform1f(S.u.uA, opts.shadowAlpha || .3);
@@ -215,9 +279,23 @@ export class Renderer {
     }
     // opaque
     gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
-    for (const it of items) if (it.layer !== 'ground' && !it.additive && (it.alpha == null || it.alpha >= .999)) this._drawItem(it, vp, eye);
+    for (const it of items) if (!it.fig && it.layer !== 'ground' && !it.additive && (it.alpha == null || it.alpha >= .999)) this._drawItem(it, vp, eye);
+    // figure: depth first, then colour, so only the front-most surface is blended (no see-through overlaps)
+    const figs = items.filter((it) => it.fig);
+    if (figs.length) {
+      gl.useProgram(this.fg.p); if (opts.mus) gl.uniform4fv(this.fgMus, opts.mus);
+      gl.disable(gl.CULL_FACE);
+      gl.colorMask(false, false, false, false);
+      for (const it of figs) this._drawFig(it, vp, eye);
+      gl.colorMask(true, true, true, false);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      for (const it of figs) this._drawFig(it, vp, eye);
+      gl.colorMask(true, true, true, true); gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
+      for (let i = 2; i < 5; i++) gl.disableVertexAttribArray(i);
+      gl.useProgram(this.lit.p);
+    }
     // transparent, far to near, back faces then front faces
-    const tr = items.filter(it => it.layer !== 'ground' && !it.additive && it.alpha != null && it.alpha < .999 && it.alpha > .002);
+    const tr = items.filter(it => !it.fig && it.layer !== 'ground' && !it.additive && it.alpha != null && it.alpha < .999 && it.alpha > .002);
     tr.forEach(it => { const c = it.center || [it.model[12], it.model[13], it.model[14]]; it._d = V.len(V.sub(c, eye)); });
     tr.sort((a, b) => b._d - a._d);
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);

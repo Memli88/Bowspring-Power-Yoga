@@ -57,3 +57,6 @@ svg[hidden]{display:none}
 
 #hud{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 112px);font-size:11px;line-height:1.7;color:#e8eef6;pointer-events:none;text-shadow:0 1px 3px #000}#hud b{display:block;color:#ffc94d}#hud i{display:block;height:3px;border-radius:2px;background:#ff7a50}
 .btag{position:fixed;font-size:12px;font-weight:700;pointer-events:none;text-shadow:0 1px 4px #000,0 0 3px #000}.btag::before{content:'';position:absolute;right:100%;top:50%;width:28px;border-top:1px solid currentColor}
+
+.card.safety{border:1px solid rgba(255,190,90,.45);background:rgba(255,170,60,.10);margin-bottom:8px;line-height:1.9}
+#toast{position:fixed;z-index:30;left:14px;right:14px;top:calc(env(safe-area-inset-top,0px) + 108px);padding:12px 14px;border-radius:14px;background:rgba(40,32,18,.96);border:1px solid rgba(255,190,90,.55);color:#ffe7c2;font-size:13px;line-height:1.9;text-align:center}

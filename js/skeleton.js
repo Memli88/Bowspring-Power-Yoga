@@ -1,5 +1,6 @@
 // Pose solver: spine FK + two-bone IK (with pole vectors) + hand/foot frames, ground contact & joint angles.
 import { V, Q, D2R, clamp } from './math.js';
+import { contactPts, SHAPES } from './hand.js';
 
 export const DIM = {
   hipHalf: .088, thigh: .43, shin: .41, ua: .285, fa: .25,
@@ -15,9 +16,7 @@ export function footPts(s, te) {
   return [[0, -.074, -.05], [.03 * s, -.070, -.05], [-.03 * s, -.066, -.05], [.045 * s, -.066, .135],
     [-.040 * s, -.062, .135], [.052 * s, -.058, .045], [0, -.062 + ry, .135 + rz]];
 }
-export function handPts(s) {
-  return [[0, -.020, .02], [.03 * s, -.016, .02], [-.03 * s, -.016, .02], [0, -.016, .172], [.03 * s, -.016, .165], [-.03 * s, -.016, .165]];
-}
+export function handPts(s, shape = SHAPES.dome) { return contactPts(shape, s); }
 function minY(q, pts) { let m = 1e9; for (const p of pts) m = Math.min(m, Q.rot(q, p)[1]); return m; }
 
 function ik(R, T, l1, l2, pole, maxExt) {
@@ -57,30 +56,36 @@ export function solve(P) {
   const wing = P.wing || [0, 0];
   for (const k of ['R', 'L']) {
     const sg = SIDE[k];
+    // shoulder girdle ("collar blades"): wing = [wider, lifted]; the clavicle pivots at the sternum
     const sh = V.add(sj[4], Q.rot(sq[3], [sg * (DIM.shX + wing[0]), DIM.shY + wing[1], 0]));
+    const cl = V.add(sj[4], Q.rot(sq[3], [sg * .018, -.058, .045]));
     const hip = V.add(O, Q.rot(qp, [sg * DIM.hipHalf, 0, 0]));
     // ---------- arm ----------
     {
       const h = P.H[k];
-      let d = h.dir; if (h.cf > 0) d = V.lerp(d, Q.rot(sq[3], d), h.cf); d = V.norm(d);
+      let d = h.dir, pole = h.pole;    // cf = 1: direction and elbow pole are given in the ribcage frame
+      if (h.cf > 0) { d = V.lerp(d, Q.rot(sq[3], d), h.cf); pole = V.lerp(pole, Q.rot(sq[3], pole), h.cf); }
+      d = V.norm(d);
       const pFree = V.madd(sh, d, h.ext * ARM);
       const qg = Q.eul(h.o[0], h.o[1], h.o[2]);
-      const pGround = [h.p[0], -minY(qg, handPts(sg)) + h.lift, h.p[2]];
+      const pGround = [h.p[0], -minY(qg, handPts(sg, h.sh)) + h.lift, h.p[2]];
       const T = V.lerp(pFree, pGround, h.g);
-      const r = ik(sh, T, DIM.ua, DIM.fa, h.pole, h.maxExt || .985);
+      const r = ik(sh, T, DIM.ua, DIM.fa, pole, h.maxExt || .996);
       S.errList.push(r.err); S.H[k] = {};
       const f = V.norm(V.sub(r.end, r.joint));
-      let pl = V.sub(h.palm, V.scale(f, V.dot(h.palm, f))); if (V.len(pl) < 1e-4) pl = [0, -1, 0]; pl = V.norm(pl);
+      let palm = h.palm; if (h.cf > 0) palm = V.lerp(palm, Q.rot(sq[3], palm), h.cf);
+      let pl = V.sub(palm, V.scale(f, V.dot(palm, f))); if (V.len(pl) < 1e-4) pl = [0, -1, 0]; pl = V.norm(pl);
       const yd0 = V.scale(pl, -1), w = h.wr * D2R;
       const fd = V.add(V.scale(f, Math.cos(w)), V.scale(yd0, Math.sin(w)));
       const yd = V.add(V.scale(f, -Math.sin(w)), V.scale(yd0, Math.cos(w)));
-      const qf = Q.fromBasis(V.cross(yd, fd), yd, fd);
+      let qf = Q.fromBasis(V.cross(yd, fd), yd, fd);
+      if (h.dev) qf = Q.mul(Q.axis(yd, h.dev * D2R), qf);   // radial / ulnar deviation
       const qh = h.g >= .999 ? qg : (h.g <= .001 ? qf : Q.slerp(qf, qg, h.g));
-      Object.assign(S.H[k], { sh, elbow: r.joint, wrist: r.end, qUA: boneQ(sh, r.joint, r.pole, true), qFA: boneQ(r.joint, r.end, r.pole, true), qHand: qh, err: r.err });
+      Object.assign(S.H[k], { cl, shape: h.sh, sh, elbow: r.joint, wrist: r.end, qUA: boneQ(sh, r.joint, r.pole, true), qFA: boneQ(r.joint, r.end, r.pole, true), qHand: qh, err: r.err });
       const hf = Q.rot(qh, [0, 0, 1]), hy = Q.rot(qh, [0, 1, 0]), fa = V.norm(V.sub(r.end, r.joint));
       const wext = angBetween(fa, hf) * Math.sign(V.dot(V.sub(hf, fa), hy) || 1);
       S.ang['H' + k] = { wrist: deg(wext), elbow: 180 - deg(angBetween(V.sub(sh, r.joint), V.sub(r.end, r.joint))) };
-      let mn = 1e9; for (const p of handPts(sg)) mn = Math.min(mn, V.add(r.end, Q.rot(qh, p))[1]);
+      let mn = 1e9; for (const p of handPts(sg, h.sh)) mn = Math.min(mn, V.add(r.end, Q.rot(qh, p))[1]);
       S.contact['H' + k] = mn < .014;
     }
     // ---------- leg ----------
@@ -171,8 +176,9 @@ export function blend(a, b, t) {
   return r;
 }
 export function boundsOf(S) {
-  const pts = [S.O, S.head, ...S.sj];
-  for (const k of ['R', 'L']) pts.push(S.H[k].wrist, S.H[k].elbow, S.F[k].ankle, S.F[k].knee);
+  const pts = [S.O, S.head, V.add(S.head, Q.rot(S.sq[5], [0, .12, 0])), ...S.sj];
+  for (const k of ['R', 'L']) pts.push(S.H[k].wrist, S.H[k].elbow, S.F[k].ankle, S.F[k].knee,
+    V.add(S.H[k].wrist, Q.rot(S.H[k].qHand, [0, 0, .17])), V.add(S.F[k].ankle, Q.rot(S.F[k].qFoot, [0, -.06, .17])));
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const p of pts) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i]); hi[i] = Math.max(hi[i], p[i]); }
   return { lo, hi };
